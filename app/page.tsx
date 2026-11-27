@@ -28,6 +28,14 @@ type GoldenTask = {
   targetAgent: AgentRole;
 };
 
+type BackendHealth = {
+  status: string;
+  service: string;
+  model: string;
+  configured: boolean;
+  timestamp: string;
+};
+
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
 const MAX_INPUT_CHARS = 4000;
 const ALLOWED_EXTENSIONS = [".pdf", ".txt"];
@@ -285,6 +293,9 @@ export default function Home() {
   const [activeAgent, setActiveAgent] = useState<AgentRole>("summarizer");
   const [showEvalPanel, setShowEvalPanel] = useState(false);
   const [showAgentSpecs, setShowAgentSpecs] = useState(false);
+  const [backendHealth, setBackendHealth] = useState<BackendHealth | null>(
+    null
+  );
   const [guardrailNotice, setGuardrailNotice] = useState<string | null>(null);
   const [feedbackMap, setFeedbackMap] = useState<Record<string, FeedbackEntry>>(
     {}
@@ -314,6 +325,15 @@ export default function Home() {
     } catch {
       // Ignore storage access errors in restricted environments
     }
+
+    fetch("/api/health")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: BackendHealth | null) => {
+        if (data) setBackendHealth(data);
+      })
+      .catch(() => {
+        // Ignore network status probe failures
+      });
   }, []);
 
   const persistFeedback = useCallback((next: Record<string, FeedbackEntry>) => {
@@ -530,9 +550,18 @@ export default function Home() {
           <h1 className="text-xl font-bold tracking-tight text-gray-900">
             EduQuery <span className="text-blue-600">AI</span>
           </h1>
-          <span className="hidden sm:inline-flex text-xs font-medium px-2.5 py-0.5 bg-emerald-50 text-emerald-700 rounded-full border border-emerald-100 items-center gap-1.5">
+          <span
+            title={
+              backendHealth
+                ? `Model: ${backendHealth.model} • API Key: ${backendHealth.configured ? "Ready" : "Missing"}`
+                : "Checking full-stack API status..."
+            }
+            className="hidden sm:inline-flex text-xs font-medium px-2.5 py-0.5 bg-emerald-50 text-emerald-700 rounded-full border border-emerald-100 items-center gap-1.5"
+          >
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
-            Agent-Ready
+            {backendHealth
+              ? `Full-Stack (${backendHealth.model})`
+              : "Full-Stack Ready"}
           </span>
         </div>
 
@@ -597,7 +626,7 @@ export default function Home() {
           <div className="max-w-3xl mx-auto space-y-2.5">
             <div className="flex items-center justify-between text-xs text-blue-950">
               <span className="font-semibold">
-                Coding Agent Workflow Specs (`AGENTS.md` + `lib/agent-workflow.ts`)
+                Coding Agent Workflow Specs (AGENTS.md + lib/agent-workflow.ts)
               </span>
               <span className="text-blue-700">Inspect • Edit • Verify</span>
             </div>
