@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
+import { EDUQUERY_AGENT_TASKS } from "@/lib/agent-workflow";
 
 type AgentRole = "summarizer" | "quiz" | "tutor";
 type FeedbackRating = "up" | "down";
@@ -283,6 +284,7 @@ export default function Home() {
   const [mounted, setMounted] = useState(false);
   const [activeAgent, setActiveAgent] = useState<AgentRole>("summarizer");
   const [showEvalPanel, setShowEvalPanel] = useState(false);
+  const [showAgentSpecs, setShowAgentSpecs] = useState(false);
   const [guardrailNotice, setGuardrailNotice] = useState<string | null>(null);
   const [feedbackMap, setFeedbackMap] = useState<Record<string, FeedbackEntry>>(
     {}
@@ -530,7 +532,7 @@ export default function Home() {
           </h1>
           <span className="hidden sm:inline-flex text-xs font-medium px-2.5 py-0.5 bg-emerald-50 text-emerald-700 rounded-full border border-emerald-100 items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
-            Optimized & Guarded
+            Agent-Ready
           </span>
         </div>
 
@@ -557,7 +559,25 @@ export default function Home() {
 
           <button
             type="button"
-            onClick={() => setShowEvalPanel((prev) => !prev)}
+            onClick={() => {
+              setShowAgentSpecs((prev) => !prev);
+              setShowEvalPanel(false);
+            }}
+            className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-all flex items-center gap-1.5 ${
+              showAgentSpecs
+                ? "bg-blue-900 text-white border-blue-900"
+                : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50"
+            }`}
+          >
+            <span>🤖 Agent Specs</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShowEvalPanel((prev) => !prev);
+              setShowAgentSpecs(false);
+            }}
             className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-all flex items-center gap-1.5 ${
               showEvalPanel
                 ? "bg-gray-900 text-white border-gray-900"
@@ -571,6 +591,40 @@ export default function Home() {
           </button>
         </div>
       </header>
+
+      {showAgentSpecs && (
+        <section className="flex-shrink-0 bg-blue-50/60 border-b border-blue-100 px-6 py-3.5">
+          <div className="max-w-3xl mx-auto space-y-2.5">
+            <div className="flex items-center justify-between text-xs text-blue-950">
+              <span className="font-semibold">
+                Coding Agent Workflow Specs (`AGENTS.md` + `lib/agent-workflow.ts`)
+              </span>
+              <span className="text-blue-700">Inspect • Edit • Verify</span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              {EDUQUERY_AGENT_TASKS.map((task) => (
+                <div
+                  key={task.id}
+                  className="p-2.5 rounded-xl bg-white border border-blue-200/80 text-left space-y-1"
+                >
+                  <div className="text-[10px] font-semibold uppercase tracking-wide text-blue-600">
+                    {task.phase}
+                  </div>
+                  <div className="text-xs font-bold text-gray-900">
+                    {task.title}
+                  </div>
+                  <div className="text-[11px] text-gray-500">
+                    Files: {task.scopeFiles.join(", ")}
+                  </div>
+                  <div className="text-[11px] font-mono text-gray-700 bg-gray-50 px-2 py-0.5 rounded">
+                    {task.verificationCommand}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       {showEvalPanel && (
         <section className="flex-shrink-0 bg-white border-b border-gray-200 px-6 py-3.5 shadow-inner">
