@@ -26,6 +26,10 @@ type GoldenTask = {
   targetAgent: AgentRole;
 };
 
+const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
+const MAX_INPUT_CHARS = 4000;
+const ALLOWED_EXTENSIONS = [".pdf", ".txt"];
+
 const AGENTS: {
   id: AgentRole;
   label: string;
@@ -120,6 +124,7 @@ export default function Home() {
   const [mounted, setMounted] = useState(false);
   const [activeAgent, setActiveAgent] = useState<AgentRole>("summarizer");
   const [showEvalPanel, setShowEvalPanel] = useState(false);
+  const [guardrailNotice, setGuardrailNotice] = useState<string | null>(null);
   const [feedbackMap, setFeedbackMap] = useState<Record<string, FeedbackEntry>>(
     {}
   );
@@ -228,14 +233,71 @@ export default function Home() {
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = e.target.files;
+    setGuardrailNotice(null);
+
+    if (!selected || selected.length === 0) {
+      setFiles(undefined);
+      return;
+    }
+
+    for (let i = 0; i < selected.length; i += 1) {
+      const file = selected[i];
+      const lowerName = file.name.toLowerCase();
+      const validExt = ALLOWED_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
+
+      if (!validExt) {
+        setGuardrailNotice(
+          `Blocked "${file.name}": only .pdf and .txt study files are allowed.`
+        );
+        if (fileInputRef.current) fileInputRef.current.value = "";
+        setFiles(undefined);
+        return;
+      }
+
+      if (file.size > MAX_FILE_BYTES) {
+        setGuardrailNotice(
+          `Blocked "${file.name}": file size exceeds the 10 MB guardrail limit.`
+        );
+        if (fileInputRef.current) fileInputRef.current.value = "";
+        setFiles(undefined);
+        return;
+      }
+    }
+
+    setFiles(selected);
+  };
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const val = e.target.value;
+    if (val.length > MAX_INPUT_CHARS) {
+      setGuardrailNotice(
+        `Input capped at ${MAX_INPUT_CHARS} characters for prompt safety.`
+      );
+      setInput(val.slice(0, MAX_INPUT_CHARS));
+      return;
+    }
+    setInput(val);
+  };
+
   const onSubmitWithFiles = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (isLoading) return;
-    if (!input.trim() && !hasFiles) return;
+    const trimmed = input.trim();
+    if (!trimmed && !hasFiles) return;
 
+    if (trimmed.length > MAX_INPUT_CHARS) {
+      setGuardrailNotice(
+        `Prompt exceeds ${MAX_INPUT_CHARS} characters. Please shorten your message.`
+      );
+      return;
+    }
+
+    setGuardrailNotice(null);
     sendMessage(
       {
-        text: input.trim() || "Please analyze the attached document.",
+        text: trimmed || "Please analyze the attached document.",
         files,
       },
       {
@@ -257,9 +319,9 @@ export default function Home() {
           <h1 className="text-xl font-bold tracking-tight text-gray-900">
             EduQuery <span className="text-blue-600">AI</span>
           </h1>
-          <span className="hidden sm:inline-flex text-xs font-medium px-2.5 py-0.5 bg-blue-50 text-blue-700 rounded-full border border-blue-100 items-center gap-1.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-pulse"></span>
-            Multi-Agent Mode
+          <span className="hidden sm:inline-flex text-xs font-medium px-2.5 py-0.5 bg-emerald-50 text-emerald-700 rounded-full border border-emerald-100 items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
+            Guardrails Active
           </span>
         </div>
 
@@ -531,6 +593,19 @@ export default function Home() {
 
       <div className="flex-shrink-0 w-full bg-gray-50 pt-2 pb-6 px-4 border-t border-gray-200/50">
         <div className="max-w-3xl mx-auto">
+          {guardrailNotice && (
+            <div className="mb-2 px-4 py-2 bg-amber-50 border border-amber-200 rounded-xl shadow-sm flex items-center justify-between text-xs text-amber-900">
+              <span>🛡️ {guardrailNotice}</span>
+              <button
+                type="button"
+                onClick={() => setGuardrailNotice(null)}
+                className="text-amber-700 hover:text-amber-950 font-bold px-2"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+
           {hasFiles && (
             <div className="mb-2 px-4 py-2 bg-white border border-blue-200 rounded-xl shadow-sm flex items-center justify-between text-sm text-blue-800">
               <span className="flex items-center gap-2 truncate">
@@ -554,7 +629,7 @@ export default function Home() {
             <input
               type="file"
               ref={fileInputRef}
-              onChange={(e) => setFiles(e.target.files ?? undefined)}
+              onChange={handleFileChange}
               accept=".pdf,.txt"
               className="hidden"
             />
@@ -562,7 +637,7 @@ export default function Home() {
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              title="Upload Study Document"
+              title="Upload Study Document (.pdf or .txt, max 10MB)"
               className="ml-3 p-2 text-gray-400 hover:text-blue-600 transition-colors rounded-full"
             >
               <svg
@@ -584,7 +659,7 @@ export default function Home() {
             <input
               type="text"
               value={input}
-              onChange={(e) => setInput(e.target.value)}
+              onChange={handleInputChange}
               disabled={isLoading}
               placeholder={currentAgentConfig.placeholder}
               className="flex-1 px-4 py-4 outline-none text-[15px] bg-transparent disabled:opacity-50"
