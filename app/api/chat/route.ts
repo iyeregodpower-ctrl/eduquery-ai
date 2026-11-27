@@ -12,6 +12,7 @@ export const maxDuration = 60;
 
 const MAX_MESSAGE_CHARS = 4000;
 const MAX_MESSAGES_PER_REQUEST = 30;
+const MAX_MODEL_CONTEXT_MESSAGES = 16;
 
 const google = createGoogleGenerativeAI({
   apiKey: process.env.GEMINI_API_KEY,
@@ -80,6 +81,8 @@ export async function POST(req: Request) {
       );
     }
 
+    const boundedModelMessages = messages.slice(-MAX_MODEL_CONTEXT_MESSAGES);
+
     const agentRole: AgentRole =
       body?.agentRole && body.agentRole in AGENT_PROMPTS
         ? body.agentRole
@@ -88,7 +91,7 @@ export async function POST(req: Request) {
     const result = streamText({
       model: google(MODEL_ID),
       system: AGENT_PROMPTS[agentRole],
-      messages: await convertToModelMessages(messages),
+      messages: await convertToModelMessages(boundedModelMessages),
       stopWhen: stepCountIs(3),
       tools: {
         generateStudyCard: tool({

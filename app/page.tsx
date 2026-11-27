@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 
@@ -100,7 +101,7 @@ const transport = new DefaultChatTransport({
   api: "/api/chat",
 });
 
-function StudyCardView({ card }: { card: StudyCard }) {
+const StudyCardView = memo(function StudyCardView({ card }: { card: StudyCard }) {
   return (
     <div className="mt-1 w-full p-5 bg-blue-50 border-l-4 border-blue-600 rounded-r-xl shadow-sm text-left">
       <h4 className="font-bold text-blue-900 text-lg mb-2">
@@ -118,7 +119,165 @@ function StudyCardView({ card }: { card: StudyCard }) {
       )}
     </div>
   );
-}
+});
+
+const LazyStudyCardView = dynamic(() => Promise.resolve(StudyCardView), {
+  ssr: false,
+  loading: () => (
+    <div className="mt-1 w-full p-4 bg-blue-50/60 border-l-4 border-blue-300 rounded-r-xl text-xs text-blue-800">
+      Loading study card component...
+    </div>
+  ),
+});
+
+type MessageItemProps = {
+  msg: UIMessage;
+  msgFeedback?: FeedbackEntry;
+  agentBadge: string;
+  latencyMs?: number;
+  onFeedback: (messageId: string, rating: FeedbackRating) => void;
+};
+
+const MessageItem = memo(function MessageItem({
+  msg,
+  msgFeedback,
+  agentBadge,
+  latencyMs,
+  onFeedback,
+}: MessageItemProps) {
+  const lastTextIndex = msg.parts.map((p) => p.type).lastIndexOf("text");
+
+  return (
+    <div
+      className={`flex gap-4 ${msg.role === "user" ? "flex-row-reverse" : ""}`}
+    >
+      <div
+        className={`flex-shrink-0 flex items-center justify-center w-8 h-8 rounded-full text-white font-bold text-sm ${
+          msg.role === "user"
+            ? "bg-blue-600"
+            : "bg-gradient-to-br from-gray-700 to-gray-900"
+        }`}
+      >
+        {msg.role === "user" ? "U" : "AI"}
+      </div>
+
+      <div
+        className={`flex flex-col gap-2 max-w-[80%] ${
+          msg.role === "user" ? "items-end" : "items-start"
+        }`}
+      >
+        {msg.parts.map((part, idx) => {
+          if (part.type === "file") {
+            return (
+              <div
+                key={idx}
+                className="text-xs bg-blue-700 text-white px-2.5 py-1 rounded-md flex items-center gap-1.5 shadow-sm"
+              >
+                📎 {part.filename || "Attached Study Document"}
+              </div>
+            );
+          }
+
+          if (part.type === "text") {
+            if (!part.text) return null;
+            const isLastTextPart = idx === lastTextIndex;
+
+            return (
+              <div
+                key={idx}
+                className={`px-4 py-3 shadow-sm ${
+                  msg.role === "user"
+                    ? "bg-blue-600 text-white rounded-2xl rounded-tr-sm"
+                    : "bg-white border border-gray-100 text-gray-800 rounded-2xl rounded-tl-sm"
+                }`}
+              >
+                <div className="text-[15px] leading-relaxed whitespace-pre-wrap">
+                  {part.text}
+                </div>
+
+                {msg.role === "assistant" && isLastTextPart && (
+                  <div className="mt-2.5 pt-2 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-400">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span>🔍 Verified RAG Source</span>
+                      <span className="font-medium text-blue-600/80">
+                        {agentBadge}
+                      </span>
+                      {typeof latencyMs === "number" && (
+                        <span className="text-gray-400">
+                          • {(latencyMs / 1000).toFixed(2)}s
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => onFeedback(msg.id, "up")}
+                        title="Helpful response"
+                        className={`px-1.5 py-0.5 rounded transition-colors ${
+                          msgFeedback?.rating === "up"
+                            ? "bg-emerald-100 text-emerald-800 font-semibold"
+                            : "hover:bg-gray-100 text-gray-400"
+                        }`}
+                      >
+                        👍
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onFeedback(msg.id, "down")}
+                        title="Needs improvement"
+                        className={`px-1.5 py-0.5 rounded transition-colors ${
+                          msgFeedback?.rating === "down"
+                            ? "bg-red-100 text-red-800 font-semibold"
+                            : "hover:bg-gray-100 text-gray-400"
+                        }`}
+                      >
+                        👎
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          }
+
+          if (part.type === "tool-generateStudyCard") {
+            const toolPart = part as any;
+            if (toolPart.state === "output-available") {
+              return (
+                <LazyStudyCardView
+                  key={idx}
+                  card={toolPart.output as StudyCard}
+                />
+              );
+            }
+            if (toolPart.state === "output-error") {
+              return (
+                <div
+                  key={idx}
+                  className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+                >
+                  Could not create the study card.
+                </div>
+              );
+            }
+            return (
+              <div
+                key={idx}
+                className="rounded-xl border border-gray-100 bg-white px-4 py-3 text-sm text-gray-500 shadow-sm flex items-center gap-2"
+              >
+                <div className="w-3 h-3 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
+                Orchestrating specialist agent output...
+              </div>
+            );
+          }
+
+          return null;
+        })}
+      </div>
+    </div>
+  );
+});
 
 export default function Home() {
   const [mounted, setMounted] = useState(false);
@@ -129,8 +288,13 @@ export default function Home() {
     {}
   );
   const [checkedGoldenIds, setCheckedGoldenIds] = useState<string[]>([]);
+  const [latencyByMsgId, setLatencyByMsgId] = useState<Record<string, number>>(
+    {}
+  );
   const [input, setInput] = useState("");
   const [files, setFiles] = useState<FileList | undefined>(undefined);
+  const requestStartRef = useRef<number | null>(null);
+  const measuredMsgIdsRef = useRef<Set<string>>(new Set());
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -150,31 +314,37 @@ export default function Home() {
     }
   }, []);
 
-  const persistFeedback = (next: Record<string, FeedbackEntry>) => {
+  const persistFeedback = useCallback((next: Record<string, FeedbackEntry>) => {
     setFeedbackMap(next);
     try {
       localStorage.setItem(FEEDBACK_STORAGE_KEY, JSON.stringify(next));
     } catch {
       // Ignore storage errors
     }
-  };
+  }, []);
 
-  const handleFeedback = (messageId: string, rating: FeedbackRating) => {
-    const existing = feedbackMap[messageId];
-    const next = { ...feedbackMap };
+  const handleFeedback = useCallback(
+    (messageId: string, rating: FeedbackRating) => {
+      setFeedbackMap((prev) => {
+        const existing = prev[messageId];
+        const next = { ...prev };
 
-    if (existing && existing.rating === rating) {
-      delete next[messageId];
-    } else {
-      next[messageId] = {
-        rating,
-        agentRole: activeAgent,
-        updatedAt: new Date().toISOString(),
-      };
-    }
+        if (existing && existing.rating === rating) {
+          delete next[messageId];
+        } else {
+          next[messageId] = {
+            rating,
+            agentRole: activeAgent,
+            updatedAt: new Date().toISOString(),
+          };
+        }
 
-    persistFeedback(next);
-  };
+        persistFeedback(next);
+        return next;
+      });
+    },
+    [activeAgent, persistFeedback]
+  );
 
   const toggleGoldenTask = (taskId: string) => {
     setCheckedGoldenIds((prev) => {
@@ -193,6 +363,8 @@ export default function Home() {
   const resetTelemetry = () => {
     setFeedbackMap({});
     setCheckedGoldenIds([]);
+    setLatencyByMsgId({});
+    measuredMsgIdsRef.current.clear();
     try {
       localStorage.removeItem(FEEDBACK_STORAGE_KEY);
       localStorage.removeItem(GOLDEN_STORAGE_KEY);
@@ -209,20 +381,56 @@ export default function Home() {
 
   const isLoading = status === "submitted" || status === "streaming";
   const hasFiles = !!files && files.length > 0;
-  const currentAgentConfig =
-    AGENTS.find((a) => a.id === activeAgent) ?? AGENTS[0];
+  const currentAgentConfig = useMemo(
+    () => AGENTS.find((a) => a.id === activeAgent) ?? AGENTS[0],
+    [activeAgent]
+  );
 
-  const feedbackEntries = Object.values(feedbackMap);
-  const totalRatings = feedbackEntries.length;
-  const helpfulCount = feedbackEntries.filter((f) => f.rating === "up").length;
-  const helpfulRate =
-    totalRatings > 0 ? Math.round((helpfulCount / totalRatings) * 100) : null;
+  useEffect(() => {
+    if (!requestStartRef.current) return;
+    const latestAssistant = [...messages]
+      .reverse()
+      .find(
+        (m) =>
+          m.role === "assistant" &&
+          m.id !== "welcome-message" &&
+          !measuredMsgIdsRef.current.has(m.id)
+      );
+
+    if (latestAssistant && status === "streaming") {
+      const elapsed = Math.max(
+        50,
+        Math.round(performance.now() - requestStartRef.current)
+      );
+      measuredMsgIdsRef.current.add(latestAssistant.id);
+      requestStartRef.current = null;
+      setLatencyByMsgId((prev) => ({
+        ...prev,
+        [latestAssistant.id]: elapsed,
+      }));
+    }
+  }, [messages, status]);
+
+  const evalStats = useMemo(() => {
+    const entries = Object.values(feedbackMap);
+    const totalRatings = entries.length;
+    const helpfulCount = entries.filter((f) => f.rating === "up").length;
+    const helpfulRate =
+      totalRatings > 0 ? Math.round((helpfulCount / totalRatings) * 100) : null;
+    const latencies = Object.values(latencyByMsgId);
+    const avgLatencyMs =
+      latencies.length > 0
+        ? Math.round(latencies.reduce((a, b) => a + b, 0) / latencies.length)
+        : null;
+
+    return { totalRatings, helpfulRate, avgLatencyMs };
+  }, [feedbackMap, latencyByMsgId]);
 
   useEffect(() => {
     if (mounted) {
       messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }
-  }, [messages, isLoading, mounted]);
+  }, [messages.length, isLoading, mounted]);
 
   if (!mounted) {
     return null;
@@ -295,6 +503,7 @@ export default function Home() {
     }
 
     setGuardrailNotice(null);
+    requestStartRef.current = performance.now();
     sendMessage(
       {
         text: trimmed || "Please analyze the attached document.",
@@ -321,12 +530,11 @@ export default function Home() {
           </h1>
           <span className="hidden sm:inline-flex text-xs font-medium px-2.5 py-0.5 bg-emerald-50 text-emerald-700 rounded-full border border-emerald-100 items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
-            Guardrails Active
+            Optimized & Guarded
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Agent Role Switcher */}
           <div className="flex items-center gap-1 bg-gray-100 p-1 rounded-full border border-gray-200">
             {AGENTS.map((agent) => {
               const isSelected = activeAgent === agent.id;
@@ -347,7 +555,6 @@ export default function Home() {
             })}
           </div>
 
-          {/* Eval & Telemetry Toggle */}
           <button
             type="button"
             onClick={() => setShowEvalPanel((prev) => !prev)}
@@ -365,7 +572,6 @@ export default function Home() {
         </div>
       </header>
 
-      {/* Collapsible Evaluation & Telemetry Panel (Advanced 9) */}
       {showEvalPanel && (
         <section className="flex-shrink-0 bg-white border-b border-gray-200 px-6 py-3.5 shadow-inner">
           <div className="max-w-3xl mx-auto space-y-3">
@@ -373,12 +579,24 @@ export default function Home() {
               <div className="flex flex-wrap items-center gap-4 text-xs">
                 <div>
                   <span className="text-gray-500">Rated Responses: </span>
-                  <strong className="text-gray-900">{totalRatings}</strong>
+                  <strong className="text-gray-900">
+                    {evalStats.totalRatings}
+                  </strong>
                 </div>
                 <div>
                   <span className="text-gray-500">Helpful Rate: </span>
                   <strong className="text-emerald-700">
-                    {helpfulRate !== null ? `${helpfulRate}%` : "—"}
+                    {evalStats.helpfulRate !== null
+                      ? `${evalStats.helpfulRate}%`
+                      : "—"}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-gray-500">Avg TTFT: </span>
+                  <strong className="text-indigo-700">
+                    {evalStats.avgLatencyMs !== null
+                      ? `${(evalStats.avgLatencyMs / 1000).toFixed(2)}s`
+                      : "—"}
                   </strong>
                 </div>
                 <div>
@@ -434,138 +652,16 @@ export default function Home() {
 
       <div className="flex-1 overflow-y-auto w-full scroll-smooth">
         <div className="max-w-3xl mx-auto p-4 md:p-6 space-y-6 pb-6">
-          {messages.map((msg) => {
-            const msgFeedback = feedbackMap[msg.id];
-            return (
-              <div
-                key={msg.id}
-                className={`flex gap-4 ${msg.role === "user" ? "flex-row-reverse" : ""}`}
-              >
-                <div
-                  className={`flex-shrink-0 flex items-center justify-center w-8 h-8 rounded-full text-white font-bold text-sm ${
-                    msg.role === "user"
-                      ? "bg-blue-600"
-                      : "bg-gradient-to-br from-gray-700 to-gray-900"
-                  }`}
-                >
-                  {msg.role === "user" ? "U" : "AI"}
-                </div>
-
-                <div
-                  className={`flex flex-col gap-2 max-w-[80%] ${
-                    msg.role === "user" ? "items-end" : "items-start"
-                  }`}
-                >
-                  {msg.parts.map((part, idx) => {
-                    if (part.type === "file") {
-                      return (
-                        <div
-                          key={idx}
-                          className="text-xs bg-blue-700 text-white px-2.5 py-1 rounded-md flex items-center gap-1.5 shadow-sm"
-                        >
-                          📎 {part.filename || "Attached Study Document"}
-                        </div>
-                      );
-                    }
-
-                    if (part.type === "text") {
-                      if (!part.text) return null;
-                      const isLastTextPart =
-                        idx ===
-                        msg.parts.map((p) => p.type).lastIndexOf("text");
-
-                      return (
-                        <div
-                          key={idx}
-                          className={`px-4 py-3 shadow-sm ${
-                            msg.role === "user"
-                              ? "bg-blue-600 text-white rounded-2xl rounded-tr-sm"
-                              : "bg-white border border-gray-100 text-gray-800 rounded-2xl rounded-tl-sm"
-                          }`}
-                        >
-                          <div className="text-[15px] leading-relaxed whitespace-pre-wrap">
-                            {part.text}
-                          </div>
-
-                          {msg.role === "assistant" && isLastTextPart && (
-                            <div className="mt-2.5 pt-2 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-400">
-                              <div className="flex items-center gap-2">
-                                <span>🔍 Verified RAG Source</span>
-                                <span className="font-medium text-blue-600/80">
-                                  {currentAgentConfig.badge}
-                                </span>
-                              </div>
-
-                              {/* Per-Message Feedback Controls */}
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => handleFeedback(msg.id, "up")}
-                                  title="Helpful response"
-                                  className={`px-1.5 py-0.5 rounded transition-colors ${
-                                    msgFeedback?.rating === "up"
-                                      ? "bg-emerald-100 text-emerald-800 font-semibold"
-                                      : "hover:bg-gray-100 text-gray-400"
-                                  }`}
-                                >
-                                  👍
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleFeedback(msg.id, "down")}
-                                  title="Needs improvement"
-                                  className={`px-1.5 py-0.5 rounded transition-colors ${
-                                    msgFeedback?.rating === "down"
-                                      ? "bg-red-100 text-red-800 font-semibold"
-                                      : "hover:bg-gray-100 text-gray-400"
-                                  }`}
-                                >
-                                  👎
-                                </button>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    }
-
-                    if (part.type === "tool-generateStudyCard") {
-                      const toolPart = part as any;
-                      if (toolPart.state === "output-available") {
-                        return (
-                          <StudyCardView
-                            key={idx}
-                            card={toolPart.output as StudyCard}
-                          />
-                        );
-                      }
-                      if (toolPart.state === "output-error") {
-                        return (
-                          <div
-                            key={idx}
-                            className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
-                          >
-                            Could not create the study card.
-                          </div>
-                        );
-                      }
-                      return (
-                        <div
-                          key={idx}
-                          className="rounded-xl border border-gray-100 bg-white px-4 py-3 text-sm text-gray-500 shadow-sm flex items-center gap-2"
-                        >
-                          <div className="w-3 h-3 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
-                          Orchestrating specialist agent output...
-                        </div>
-                      );
-                    }
-
-                    return null;
-                  })}
-                </div>
-              </div>
-            );
-          })}
+          {messages.map((msg) => (
+            <MessageItem
+              key={msg.id}
+              msg={msg}
+              msgFeedback={feedbackMap[msg.id]}
+              agentBadge={currentAgentConfig.badge}
+              latencyMs={latencyByMsgId[msg.id]}
+              onFeedback={handleFeedback}
+            />
+          ))}
 
           {showTyping && (
             <div className="flex gap-4">
