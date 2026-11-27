@@ -4,11 +4,39 @@ import { useEffect, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 
+type AgentRole = "summarizer" | "quiz" | "tutor";
+
 type StudyCard = {
   title: string;
   summary: string;
   keyPoints: string[];
 };
+
+const AGENTS: {
+  id: AgentRole;
+  label: string;
+  badge: string;
+  placeholder: string;
+}[] = [
+  {
+    id: "summarizer",
+    label: "Study Summarizer",
+    badge: "📘 Summarizer Agent",
+    placeholder: "Upload a PDF or ask for structured study cards...",
+  },
+  {
+    id: "quiz",
+    label: "Quiz Master",
+    badge: "🎯 Quiz Master Agent",
+    placeholder: "Ask me to quiz you on your uploaded PDF or topic...",
+  },
+  {
+    id: "tutor",
+    label: "Socratic Tutor",
+    badge: "🧠 Socratic Tutor Agent",
+    placeholder: "Ask me to break down a tough concept step-by-step...",
+  },
+];
 
 const initialMessages: UIMessage[] = [
   {
@@ -17,7 +45,7 @@ const initialMessages: UIMessage[] = [
     parts: [
       {
         type: "text",
-        text: "Welcome to EduQuery AI! Upload a study PDF or ask a question to get started.",
+        text: "Welcome to EduQuery AI! Choose a specialist agent above, upload a study PDF, or ask a question to get started.",
       },
     ],
   },
@@ -49,6 +77,7 @@ function StudyCardView({ card }: { card: StudyCard }) {
 
 export default function Home() {
   const [mounted, setMounted] = useState(false);
+  const [activeAgent, setActiveAgent] = useState<AgentRole>("summarizer");
   const [input, setInput] = useState("");
   const [files, setFiles] = useState<FileList | undefined>(undefined);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -66,6 +95,8 @@ export default function Home() {
 
   const isLoading = status === "submitted" || status === "streaming";
   const hasFiles = !!files && files.length > 0;
+  const currentAgentConfig =
+    AGENTS.find((a) => a.id === activeAgent) ?? AGENTS[0];
 
   useEffect(() => {
     if (mounted) {
@@ -74,7 +105,7 @@ export default function Home() {
   }, [messages, isLoading, mounted]);
 
   if (!mounted) {
-    return null; // Prevents server/client hydration mismatch entirely
+    return null;
   }
 
   const clearFiles = () => {
@@ -87,10 +118,15 @@ export default function Home() {
     if (isLoading) return;
     if (!input.trim() && !hasFiles) return;
 
-    sendMessage({
-      text: input.trim() || "Please summarize the attached document.",
-      files,
-    });
+    sendMessage(
+      {
+        text: input.trim() || "Please analyze the attached document.",
+        files,
+      },
+      {
+        body: { agentRole: activeAgent },
+      }
+    );
 
     setInput("");
     clearFiles();
@@ -101,14 +137,37 @@ export default function Home() {
 
   return (
     <main className="flex flex-col h-screen bg-gray-50 text-gray-800 font-sans overflow-hidden">
-      <header className="flex-shrink-0 flex items-center justify-between bg-white border-b border-gray-200 px-6 py-4 shadow-sm z-10">
-        <h1 className="text-xl font-bold tracking-tight text-gray-900">
-          EduQuery <span className="text-blue-600">AI</span>
-        </h1>
-        <span className="text-xs font-medium px-3 py-1 bg-blue-50 text-blue-700 rounded-full border border-blue-100 flex items-center gap-1.5">
-          <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse"></span>
-          RAG & Citations Mode Active
-        </span>
+      <header className="flex-shrink-0 flex flex-wrap items-center justify-between gap-3 bg-white border-b border-gray-200 px-6 py-3.5 shadow-sm z-10">
+        <div className="flex items-center gap-3">
+          <h1 className="text-xl font-bold tracking-tight text-gray-900">
+            EduQuery <span className="text-blue-600">AI</span>
+          </h1>
+          <span className="hidden sm:inline-flex text-xs font-medium px-2.5 py-0.5 bg-blue-50 text-blue-700 rounded-full border border-blue-100 items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-pulse"></span>
+            Multi-Agent Mode
+          </span>
+        </div>
+
+        {/* Agent Role Switcher */}
+        <div className="flex items-center gap-1 bg-gray-100 p-1 rounded-full border border-gray-200">
+          {AGENTS.map((agent) => {
+            const isSelected = activeAgent === agent.id;
+            return (
+              <button
+                key={agent.id}
+                type="button"
+                onClick={() => setActiveAgent(agent.id)}
+                className={`px-3 py-1 rounded-full text-xs font-medium transition-all ${
+                  isSelected
+                    ? "bg-blue-600 text-white shadow-sm"
+                    : "text-gray-600 hover:text-gray-900"
+                }`}
+              >
+                {agent.label}
+              </button>
+            );
+          })}
+        </div>
       </header>
 
       <div className="flex-1 overflow-y-auto w-full scroll-smooth">
@@ -159,10 +218,13 @@ export default function Home() {
                         <div className="text-[15px] leading-relaxed whitespace-pre-wrap">
                           {part.text}
                         </div>
-                        
+
                         {msg.role === "assistant" && (
-                          <div className="mt-2 pt-2 border-t border-gray-100 flex items-center gap-1.5 text-[11px] text-gray-400">
+                          <div className="mt-2 pt-2 border-t border-gray-100 flex items-center justify-between gap-2 text-[11px] text-gray-400">
                             <span>🔍 Verified RAG Source</span>
+                            <span className="font-medium text-blue-600/80">
+                              {currentAgentConfig.badge}
+                            </span>
                           </div>
                         )}
                       </div>
@@ -195,7 +257,7 @@ export default function Home() {
                         className="rounded-xl border border-gray-100 bg-white px-4 py-3 text-sm text-gray-500 shadow-sm flex items-center gap-2"
                       >
                         <div className="w-3 h-3 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
-                        Creating structured study card from document...
+                        Orchestrating specialist agent output...
                       </div>
                     );
                   }
@@ -234,7 +296,8 @@ export default function Home() {
           {hasFiles && (
             <div className="mb-2 px-4 py-2 bg-white border border-blue-200 rounded-xl shadow-sm flex items-center justify-between text-sm text-blue-800">
               <span className="flex items-center gap-2 truncate">
-                📎 <strong>{files![0].name}</strong> ready for RAG analysis
+                📎 <strong>{files![0].name}</strong> queued for{" "}
+                <strong>{currentAgentConfig.label}</strong>
               </span>
               <button
                 type="button"
@@ -285,7 +348,7 @@ export default function Home() {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               disabled={isLoading}
-              placeholder="Ask a question or upload a study PDF..."
+              placeholder={currentAgentConfig.placeholder}
               className="flex-1 px-4 py-4 outline-none text-[15px] bg-transparent disabled:opacity-50"
             />
 

@@ -19,19 +19,32 @@ const MODEL_ID = (process.env.GEMINI_MODEL ?? "gemini-2.5-flash").replace(
   ""
 );
 
-const SYSTEM_PROMPT =
-  "You are EduQuery AI, an expert EdTech study assistant. When users upload study documents or PDFs, " +
-  "analyze them thoroughly, answer questions based strictly on their content, and provide clear citations or reference snippets when applicable. " +
-  "When the user asks for a summary, explanation, or study notes, call the generateStudyCard tool, " +
-  "then add one short sentence after the card. For greetings and general questions, just reply normally in text.";
+type AgentRole = "summarizer" | "quiz" | "tutor";
+
+const AGENT_PROMPTS: Record<AgentRole, string> = {
+  summarizer:
+    "You are the EduQuery Study Summarizer Agent. Analyze uploaded PDFs or topics thoroughly, cite relevant sections, " +
+    "and whenever the user asks for notes, a summary, or key concepts, call the generateStudyCard tool, then add one concise concluding sentence.",
+  quiz:
+    "You are the EduQuery Quiz Master Agent. Your job is to test the student's knowledge based on their uploaded PDF or topic. " +
+    "Ask 1 to 3 clear practice questions (multiple-choice or short answer) at a time. Wait for their reply before revealing answers, then grade and explain why.",
+  tutor:
+    "You are the EduQuery Socratic Tutor Agent. Explain difficult academic concepts clearly using simple analogies and step-by-step breakdowns. " +
+    "End your responses with a single guiding question to check the student's understanding.",
+};
 
 export async function POST(req: Request) {
   try {
-    const { messages }: { messages: UIMessage[] } = await req.json();
+    const body = await req.json();
+    const messages: UIMessage[] = body.messages ?? [];
+    const agentRole: AgentRole =
+      body.agentRole && body.agentRole in AGENT_PROMPTS
+        ? body.agentRole
+        : "summarizer";
 
     const result = streamText({
       model: google(MODEL_ID),
-      system: SYSTEM_PROMPT,
+      system: AGENT_PROMPTS[agentRole],
       messages: await convertToModelMessages(messages),
       stopWhen: stepCountIs(3),
       tools: {
